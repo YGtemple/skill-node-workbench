@@ -1,9 +1,20 @@
-/* 技能格式层：Markdown 技能解析、序列化、模板渲染、ZIP 读取
- * 纯函数，浏览器与 Node 共用；ZIP 解压通过注入 inflateRaw 实现，便于本机测试 */
-(function (root) {
+/* 技能格式层：Markdown 解析、序列化、模板渲染、占位符、ZIP 读取。
+ * 纯函数，浏览器与 Node 共用；ZIP 解压通过注入 inflateRaw 实现，便于本机测试。 */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.SWB = root.SWB || {};
+  root.SWB.format = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const SLUG_MAP = /[^a-z0-9\u4e00-\u9fa5]+/gi;
+  function loadDeps() {
+    const G = (typeof globalThis !== 'undefined' && globalThis.SWB) || {};
+    return { config: G.config || (typeof require === 'function' ? require('./config.js') : null) };
+  }
+  const config = loadDeps().config;
+
+  const SLUG_MAP = /[^a-z0-9一-龥]+/gi;
 
   function slugify(name, node) {
     const base = String(name || '')
@@ -25,7 +36,7 @@
     const body = t.slice(end + 4).replace(/^\n/, '');
     const meta = {};
     for (const line of header.split('\n')) {
-      const m = line.match(/^([A-Za-z0-9_\-\u4e00-\u9fa5]+)\s*:\s*(.*)$/);
+      const m = line.match(/^([A-Za-z0-9_一-龥]+)\s*:\s*(.*)$/);
       if (!m) continue;
       let v = m[2].trim().replace(/^["']|["']$/g, '');
       if (v.startsWith('[') && v.endsWith(']')) {
@@ -42,7 +53,7 @@
     buckets[cur] = [];
     for (const line of String(body || '').split('\n')) {
       const m = line.match(/^##\s+(.+?)\s*$/);
-      if (m) {cur = m[1].trim(); buckets[cur] = buckets[cur] || []; continue;}
+      if (m) { cur = m[1].trim(); buckets[cur] = buckets[cur] || []; continue; }
       buckets[cur].push(line);
     }
     const out = {};
@@ -134,9 +145,26 @@
     return out;
   }
 
-  /* ---------- ZIP（store / deflate-raw） ---------- */
-  function readZip(bytes, inflateRaw) {
+  /* ---------- ZIP（store=0 / deflate-raw=8，严格校验签名；解压可为同步或异步） ---------- */
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i += 1) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  async function readZip(bytes, inflateRaw) {
     const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (buf.length < 22) throw new Error('不是有效的 ZIP 文件（文件过短）');
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     const u16 = (p) => dv.getUint16(p, true);
     const u32 = (p) => dv.getUint32(p, true);
@@ -144,40 +172,58 @@
     let eocd = -1;
     const floor = Math.max(0, buf.length - 65558);
     for (let i = buf.length - 22; i >= floor; i -= 1) {
-      if (u16(i) === 0x4b50 && u16(i + 2) === 0x0605) {eocd = i; break;}
+      if (u16(i) === 0x4b50 && u16(i + 2) === 0x0605) { eocd = i; break; }
     }
-    if (eocd < 0) throw new Error('不是有效的 ZIP 文件');
+    if (eocd < 0) throw new Error('不是有效的 ZIP 文件（未找到结束记录）');
 
     const total = u16(eocd + 10);
     const cdOffset = u32(eocd + 16);
+    if (cdOffset >= buf.length) throw new Error('ZIP 中央目录偏移越界');
+    const maxEntries = (config && config.ZIP && config.ZIP.maxEntries) || 500;
+    if (total > maxEntries) throw new Error(`ZIP 条目数超过上限（${maxEntries}）`);
+
     let p = cdOffset;
     const entries = [];
     for (let i = 0; i < total; i += 1) {
-      if (u32(p) !== 0x02014b50) break;
+      if (p + 46 > buf.length) throw new Error('ZIP 中央目录不完整');
+      if (u32(p) !== 0x02014b50) throw new Error('ZIP 中央目录签名校验失败');
       const method = u16(p + 10);
+      const crc = u32(p + 16);
       const compSize = u32(p + 20);
+      const uncompSize = u32(p + 24);
       const nameLen = u16(p + 28);
       const extraLen = u16(p + 30);
       const commentLen = u16(p + 32);
       const localOff = u32(p + 42);
       const name = new TextDecoder('utf-8').decode(buf.subarray(p + 46, p + 46 + nameLen));
-      entries.push({name, method, compSize, localOff});
+      entries.push({name, method, crc, compSize, uncompSize, localOff});
       p += 46 + nameLen + extraLen + commentLen;
     }
 
+    const maxUncompressed = (config && config.ZIP && config.ZIP.maxUncompressedBytes) || 20 * 1024 * 1024;
     const out = [];
     for (const e of entries) {
       if (e.name.endsWith('/')) continue;
       const lo = e.localOff;
+      if (lo + 30 > buf.length) throw new Error(`ZIP 本地头越界：${e.name}`);
+      if (u32(lo) !== 0x04034b50) throw new Error(`ZIP 本地头签名校验失败：${e.name}`);
       const nl = u16(lo + 26);
       const el = u16(lo + 28);
       const dataStart = lo + 30 + nl + el;
       const raw = buf.subarray(dataStart, dataStart + e.compSize);
+      let decoded;
       if (e.method === 0) {
-        out.push({name: e.name, text: new TextDecoder('utf-8').decode(raw)});
+        decoded = raw;
       } else if (e.method === 8) {
-        out.push({name: e.name, text: new TextDecoder('utf-8').decode(inflateRaw(raw))});
+        if (typeof inflateRaw !== 'function') throw new Error('缺少 ZIP 解压函数');
+        decoded = await inflateRaw(raw);
+      } else {
+        throw new Error(`不支持的 ZIP 压缩方式（method=${e.method}）：${e.name}`);
       }
+      if (decoded.length > maxUncompressed) throw new Error(`ZIP 条目解压后超过大小上限：${e.name}`);
+      if (decoded.length !== e.uncompSize) throw new Error(`ZIP 解压长度与目录记录不一致：${e.name}`);
+      if (crc32(decoded) !== e.crc) throw new Error(`ZIP 校验和（CRC32）不匹配：${e.name}`);
+      out.push({name: e.name, text: new TextDecoder('utf-8').decode(decoded)});
     }
     return out;
   }
@@ -190,20 +236,19 @@
       if (/^(readme|license)/i.test(f.name.split('/').pop() || '')) continue;
       try {
         const parsed = parseSkillMd(f.text, (f.name.split('/').pop() || '').replace(/\.(md|markdown)$/i, ''));
-        if (!parsed.template && !parsed.system) {skipped.push(f.name); continue;}
+        if (!parsed.template && !parsed.system) { skipped.push(f.name); continue; }
         skills.push(parsed);
-      } catch (err) {
+      } catch {
         skipped.push(f.name);
       }
     }
     return {skills, skipped};
   }
 
-  const api = {
-    slugify, splitFrontMatter, splitSections, parseSkillMd, serializeSkill,
-    renderTemplate, placeholdersOf, lookupVars, readZip, skillsFromFiles,
+  return {
+    slugify, splitFrontMatter, splitSections, asList,
+    parseSkillMd, serializeSkill,
+    renderTemplate, placeholdersOf, lookupVars,
+    readZip, skillsFromFiles, crc32,
   };
-
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.SkillFormat = api;
-})(typeof window !== 'undefined' ? window : globalThis);
+});

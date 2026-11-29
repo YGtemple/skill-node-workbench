@@ -1,0 +1,10 @@
+node_modules/
+*.log
+.DS_Store
+tests/tmp/
+dist/
+.env
+.env.local
+baseline/tests/tmp/
+artifacts/
+coverage/

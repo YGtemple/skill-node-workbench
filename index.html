@@ -3,40 +3,49 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#6a58e8" />
+  <meta name="description" content="本地优先的短视频流水线技能节点工作台：技能上传、绑定、装配与任务包导出，可选 OpenAI 兼容通道，纯静态零依赖。" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; manifest-src 'self'; base-uri 'self'; form-action 'none'" />
   <title>技能节点工作台 · 短视频流水线</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./assets/icon-192.png" sizes="192x192" type="image/png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">跳到主内容</a>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">技</span>
+      <span class="brand-mark" aria-hidden="true">技</span>
       <div>
-        <h1>技能节点工作台 <span class="tag">技能驱动</span></h1>
+        <h1>技能节点工作台 <span class="tag">技能驱动</span> <span class="tag" id="appVersion" aria-label="当前版本">v2.5.0</span></h1>
         <p>一句话创意 → 分析 → 剧本 → 美术 → 分镜 → 逐镜视频 → 任务包 → 成片，每一步都可以换成自己的技能</p>
       </div>
     </div>
-    <nav class="nav">
-      <button class="nav-btn active" data-view="pipeline">流水线编排</button>
+    <nav class="nav" aria-label="主导航">
+      <button class="nav-btn active" data-view="pipeline" aria-current="page">流水线编排</button>
       <button class="nav-btn" data-view="library">技能库</button>
       <button class="nav-btn" data-view="run">拆解结果</button>
       <button class="nav-btn" id="channelBtn">模型通道</button>
     </nav>
+    <button class="nav-btn" id="guideBtn" aria-haspopup="dialog">上手引导</button>
   </header>
 
-  <main>
-    <div class="status-banner">
+  <main id="main">
+    <div class="status-banner" role="status" aria-live="polite">
       <b id="bannerTitle">技能已就绪</b>
       <span id="bannerText">每个节点当前绑定的技能在画布上直接可见，点击节点即可更换、排序或解绑。</span>
       <span class="banner-right" id="bannerMeta"></span>
     </div>
 
     <!-- 流水线编排 -->
-    <section id="view-pipeline" class="view">
+    <section id="view-pipeline" class="view" aria-label="流水线编排">
       <div class="card brief-card">
-        <div class="brief-head"><span class="live-dot"></span><b>一句话创意</b><span class="hint" id="modeHint"></span></div>
+        <div class="brief-head"><span class="live-dot" aria-hidden="true"></span><b>一句话创意</b><span class="hint" id="modeHint"></span></div>
+        <label class="sr-only" for="brief">一句话创意</label>
         <textarea id="brief" rows="2" placeholder="例如：用名场面穿越的方式，让 3800 吨门机与愚公移山同框"></textarea>
         <div class="params">
-          <label>风格
+          <label for="pStyle">风格
             <select id="pStyle">
               <option>工业史诗</option>
               <option>产品科普</option>
@@ -44,14 +53,14 @@
               <option>名场面穿越</option>
             </select>
           </label>
-          <label>画幅
+          <label for="pRatio">画幅
             <select id="pRatio">
               <option>16:9</option>
               <option>9:16</option>
             </select>
           </label>
-          <label>目标时长（秒）<input id="pDuration" type="number" min="10" max="180" value="60" /></label>
-          <label>镜数<input id="pScenes" type="number" min="4" max="14" value="7" /></label>
+          <label for="pDuration">目标时长（秒）<input id="pDuration" type="number" min="10" max="180" value="60" /></label>
+          <label for="pScenes">镜数<input id="pScenes" type="number" min="4" max="14" value="7" /></label>
           <div class="actions">
             <button class="btn primary" id="runBtn">一键拆解</button>
             <button class="btn" id="assembleBtn">装配全部提示词</button>
@@ -68,23 +77,25 @@
         <div class="flow-canvas"><div id="flowNodes" class="flow-nodes"></div></div>
       </div>
 
-      <div class="card node-panel" id="nodePanel"></div>
+      <div class="card node-panel" id="nodePanel" aria-label="节点详情"></div>
     </section>
 
     <!-- 技能库 -->
-    <section id="view-library" class="view hidden">
+    <section id="view-library" class="view hidden" aria-label="技能库">
       <div class="card upload-card">
-        <div class="upload-zone" id="dropZone">
+        <div class="upload-zone" id="dropZone" role="button" tabindex="0" aria-label="上传技能文件，支持 Markdown、ZIP 或 JSON">
           <b>上传技能</b>
-          <p>拖入文件，或点击选择 <code>.md</code> 技能文件、<code>.zip</code> 技能包、<code>.json</code> 技能集合。技能里的 <code>node</code> 决定它挂到哪个节点。</p>
-          <input type="file" id="fileInput" multiple accept=".md,.markdown,.txt,.zip,.json" />
+          <p>拖入文件，或点击选择 <code>.md</code> 技能文件、<code>.zip</code> 技能包、<code>.json</code> 技能集合或任务包。技能里的 <code>node</code> 决定它挂到哪个节点。</p>
+          <input type="file" id="fileInput" multiple accept=".md,.markdown,.txt,.zip,.json" aria-label="上传技能文件，支持 Markdown、ZIP 或 JSON" />
           <span class="upload-note">上传不会覆盖同 id 技能，会提示你确认；密钥与配置不写入任何技能文件。</span>
         </div>
       </div>
 
       <div class="card lib-toolbar">
         <div class="lib-filters">
+          <label class="sr-only" for="libNodeFilter">按节点筛选</label>
           <select id="libNodeFilter"><option value="">所有节点</option></select>
+          <label class="sr-only" for="libSearch">搜索技能</label>
           <input id="libSearch" placeholder="搜索技能名称、标签或说明" />
         </div>
         <div class="lib-actions">
@@ -97,13 +108,14 @@
     </section>
 
     <!-- 拆解结果 -->
-    <section id="view-run" class="view hidden">
+    <section id="view-run" class="view hidden" aria-label="拆解结果">
       <div class="card run-head">
         <div>
           <h2>拆解结果</h2>
           <p class="muted" id="runSummary">还没有运行记录。</p>
         </div>
         <div class="run-actions">
+          <button class="btn small" id="cancelRunBtn" disabled>取消运行</button>
           <button class="btn small" id="copyAllBtn">复制全部提示词</button>
           <button class="btn small" id="downloadRunBtn">导出本次结果</button>
         </div>
@@ -112,27 +124,28 @@
     </section>
   </main>
 
-  <dialog id="channelDialog">
-    <div class="dialog-head"><h2>模型通道</h2><button class="link" id="channelClose">关闭</button></div>
+  <dialog id="channelDialog" aria-labelledby="channelTitle">
+    <div class="dialog-head"><h2 id="channelTitle">模型通道</h2><button class="link" id="channelClose">关闭</button></div>
     <p class="muted">留空时按技能模板在本地装配提示词，不请求任何在线服务。填入 OpenAI 兼容地址后，「一键拆解」会按节点依次真实调用。</p>
-    <label>接口地址<input id="chBase" placeholder="https://example.com/v1" /></label>
-    <label>模型名<input id="chModel" placeholder="模型标识" /></label>
-    <label>API Key<input id="chKey" type="password" placeholder="只保存在本机浏览器" /></label>
+    <label for="chBase">接口地址<input id="chBase" placeholder="https://example.com/v1" /></label>
+    <label for="chModel">模型名<input id="chModel" placeholder="模型标识" /></label>
+    <label for="chKey">API Key<input id="chKey" type="password" autocomplete="off" placeholder="只保存在本机浏览器" /></label>
     <div class="row end">
       <button class="btn small" id="chTest">测试连接</button>
       <button class="btn small" id="chClear">清除</button>
       <button class="btn primary small" id="chSave">保存</button>
     </div>
-    <p class="hint" id="chNote"></p>
+    <p class="hint" id="chNote" role="status"></p>
   </dialog>
 
-  <dialog id="editDialog">
+  <dialog id="editDialog" aria-labelledby="editTitle">
     <div class="dialog-head"><h2 id="editTitle">编辑技能</h2><button class="link" id="editClose">关闭</button></div>
+    <label class="sr-only" for="editText">技能 Markdown 内容</label>
     <textarea id="editText" class="edit-area" spellcheck="false"></textarea>
     <div class="row end"><button class="btn small" id="editCancel">取消</button><button class="btn primary small" id="editSave">保存技能</button></div>
   </dialog>
 
-  <dialog id="confirmDialog" class="confirm-dialog">
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmText">
     <p id="confirmText" class="confirm-text"></p>
     <div class="row end">
       <button class="btn small" id="confirmNo">取消</button>
@@ -140,10 +153,38 @@
     </div>
   </dialog>
 
-  <div class="toast hidden" id="toast"></div>
+  <dialog id="guideDialog" aria-labelledby="guideTitle">
+    <div class="dialog-head"><h2 id="guideTitle">上手引导</h2><button class="link" id="guideClose">关闭</button></div>
+    <ol class="guide-steps">
+      <li><b>写一句创意</b>：在「流水线编排」填一句话创意，选风格、画幅、时长与镜数；参数只保存在本机浏览器。</li>
+      <li><b>查看与更换技能</b>：每个节点卡片显示当前绑定的技能，点击节点可更换、排序或解绑；在「技能库」可上传 <code>.md</code> 技能、<code>.zip</code> 技能包或 <code>.json</code> 集合。</li>
+      <li><b>本地装配或模型拆解</b>：不填通道时，「装配全部提示词」按技能模板在本地拼好提示词，不会伪造模型产出；填入 OpenAI 兼容地址、模型名与 Key 后，「一键拆解」按节点串行真实调用。</li>
+      <li><b>导出交接</b>：「导出任务包」打包提示词、参数与运行记录；「导出全部技能」整包搬家。接口 Key 只存本机，不写入任何导出文件。</li>
+    </ol>
+    <div class="row end">
+      <button class="btn primary" id="guideOk">知道了</button>
+    </div>
+  </dialog>
 
-  <script src="./lib/skill-format.js"></script>
-  <script src="./skills/builtin.js"></script>
-  <script src="./app.js"></script>
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./src/config.js"></script>
+  <script src="./src/format.js"></script>
+  <script src="./src/schema.js"></script>
+  <script src="./src/catalog.js"></script>
+  <script src="./src/store.js"></script>
+  <script src="./src/orchestrator.js"></script>
+  <script src="./src/channel.js"></script>
+  <script src="./src/importer.js"></script>
+  <script src="./src/exporter.js"></script>
+  <script src="./src/views-common.js"></script>
+  <script src="./src/views-feedback.js"></script>
+  <script src="./src/views-pipeline.js"></script>
+  <script src="./src/views-library.js"></script>
+  <script src="./src/views-editor.js"></script>
+  <script src="./src/views-runcontrol.js"></script>
+  <script src="./src/views-run.js"></script>
+  <script src="./src/views.js"></script>
+  <script src="./src/app.js"></script>
 </body>
 </html>
