@@ -1,0 +1,58 @@
+{
+  "name": "skill-node-workbench",
+  "version": "2.5.0",
+  "private": true,
+  "description": "本地优先的短视频流水线技能节点工作台：技能上传/绑定/装配/任务包导出，可选 OpenAI 兼容通道，纯静态零运行时依赖。",
+  "main": "src/app.js",
+  "scripts": {
+    "test": "node tests/run-tests.js",
+    "test:unit": "node tests/run-tests.js unit",
+    "test:integration": "node tests/run-tests.js integration",
+    "test:coverage": "c8 node tests/run-tests.js",
+    "lint": "node scripts/lint.js && eslint src scripts tests",
+    "lint:static": "node scripts/lint.js",
+    "measure": "node scripts/measure.js",
+    "audit": "node scripts/audit.js",
+    "lh": "node scripts/lh.js",
+    "e2e": "node scripts/e2e.js",
+    "icons": "node scripts/make-icons.js"
+  },
+  "c8": {
+    "include": [
+      "src/**"
+    ],
+    "reporter": [
+      "text",
+      "json-summary"
+    ],
+    "checkCoverage": true,
+    "lines": 90,
+    "statements": 90,
+    "functions": 80,
+    "branches": 68,
+    "all": true
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "license": "MIT",
+  "keywords": [
+    "prompt-workflow",
+    "skill",
+    "node-editor",
+    "local-first",
+    "pwa",
+    "openai-compatible"
+  ],
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "axe-core": "^4.14.1",
+    "c8": "^9.1.0",
+    "chrome-launcher": "^1.2.3",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
+    "jsdom": "^26.1.0",
+    "lighthouse": "^12.8.2",
+    "playwright-core": "^1.49.0"
+  }
+}

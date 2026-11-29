@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test on Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [18, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Static gate (zero-dep lint) + ESLint
+        run: npm run lint
+      - name: Unit + integration tests
+        run: npm test
+      - name: Coverage with thresholds
+        run: npm run test:coverage
+      - name: Performance measurement
+        run: npm run measure -- artifacts/performance-ci.json
+
+  audit:
+    name: Browser audit & E2E (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Static gate (zero-dep lint) + ESLint
+        run: npm run lint
+      # Headless Chromium 由 audit/e2e 脚本自动探测；Runner 若无可用浏览器，
+      # 脚本输出 skipped 并以 0 退出，不阻断流水线（本地有浏览器时为真实采样）。
+      # 浏览器审计包含 axe-core 可访问性扫描、冷/暖启动计时、内存与长列表采样。
+      - name: Browser performance & accessibility audit
+        run: npm run audit -- artifacts/audit-ci.json
+      - name: Real-browser E2E regression
+        run: npm run e2e -- artifacts/e2e-ci.json
+      # Lighthouse 分类评分（性能 / 可访问性 / 最佳实践 / SEO）；无浏览器时脚本按 skipped 退出 0。
+      - name: Lighthouse category audit
+        run: npm run lh -- artifacts/lighthouse-ci.json
+      - name: Upload audit and E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-evidence
+          path: |
+            artifacts/audit-ci.json
+            artifacts/e2e-ci.json
+            artifacts/lighthouse-ci.json
+            artifacts/e2e-desktop-r6.png
+            artifacts/e2e-mobile-r6.png
+          if-no-files-found: ignore
